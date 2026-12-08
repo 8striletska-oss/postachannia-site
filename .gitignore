@@ -1,0 +1,4 @@
+api/config.php
+data/
+*.json.tmp*
+.DS_Store
