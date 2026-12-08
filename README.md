@@ -12,6 +12,7 @@ api/bootstrap.php     спільний код: дані, сесії, ліміт 
 api/client.php        API для позицій
 api/admin.php         API для адміна
 api/push.php          сповіщення через Firebase
+api/orders.php        чат у замовленнях, непрочитані, аркуш для друку
 api/config.sample.php зразок налаштувань → скопіювати в api/config.php на хостингу
 ```
 
@@ -61,9 +62,11 @@ api/config.sample.php зразок налаштувань → скопіюват
 `api/client.php?action=`
 - `login` POST `{pin}` → `{posId, token}`
 - `me` GET → `{posId}`
-- `products` GET → `{products: [{id, name, unit, color}]}` (лише активні)
+- `products` GET → `{products: [{id, name, unit, color, kind, description}]}` (лише активні)
 - `order` POST `{items: [{productId, qty}]}` → `{ok, orderId}`
-- `my_orders` GET → `{orders, archived}`
+- `my_orders` GET → `{orders, archived}`; у кожному замовленні `messages` і `unread`
+- `send_message` POST `{id, text}` → `{ok, order}`
+- `mark_read` POST `{id}`
 - `register_device` POST `{fcmToken}`
 - `logout` POST
 
@@ -71,11 +74,14 @@ api/config.sample.php зразок налаштувань → скопіюват
 - `login` POST `{password}` → `{ok, token}`
 - `orders` GET → `{orders, archived}`
 - `order_status` POST `{id, status}` (`received|preparing|onway|refused`)
-- `order_comment` POST `{id, comment}`
+- `send_message` POST `{id, text}` → `{ok, order}` (чат замовлення)
+- `mark_read` POST `{id}`
+- `print_sheet` GET → `{html}` (аркуш «Замовлення до видачі»: усі «Готується», по позиціях)
+- `order_comment` POST `{id, comment}` (застаріле: пише в чат)
 - `order_archive` POST `{id, archive}`
 - `order_checks` POST `{id, checks: [productId]}`
-- `products` GET / POST `{name, unit, color, active}`
-- `edit_product` POST `{id, name, unit, color, active}`
+- `products` GET / POST `{name, unit, color, active, kind, description}` (`kind`: `product` або `menu`)
+- `edit_product` POST `{id, name, unit, color, active, kind, description}`
 - `toggle_product_status` POST `{id}`
 - `delete_product` POST `{id}`
 - `pins` GET / POST `{pin, id}`

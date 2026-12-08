@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/push.php';
+require __DIR__ . '/orders.php';
 
 $action = $_GET['action'] ?? '';
 
@@ -40,7 +41,8 @@ switch ($action) {
         $list = [];
         foreach (getProducts() as $p) {
             if (($p['active'] ?? true) === false) continue;
-            $list[] = ['id' => $p['id'], 'name' => $p['name'], 'unit' => $p['unit'], 'color' => $p['color'] ?? 'none'];
+            $list[] = ['id' => $p['id'], 'name' => $p['name'], 'unit' => $p['unit'], 'color' => $p['color'] ?? 'none',
+                'kind' => $p['kind'] ?? 'product', 'description' => $p['description'] ?? ''];
         }
         out(['products' => $list]);
 
@@ -60,6 +62,7 @@ switch ($action) {
             if (isset($items[$pid])) fail('Продукт повторюється в замовленні');
             // Назву й одиницю беремо з довідника, а не з того, що прислав телефон.
             $items[$pid] = ['productId' => $pid, 'qty' => $qty, 'name' => $products[$pid]['name'], 'unit' => $products[$pid]['unit']];
+            if (($products[$pid]['description'] ?? '') !== '') $items[$pid]['desc'] = $products[$pid]['description'];
         }
         $id = 'ord_' . bin2hex(random_bytes(8));
         locked(function () use ($id, $posId, $items) {
@@ -67,7 +70,7 @@ switch ($action) {
             $orders[$id] = [
                 'id' => $id, 'posId' => $posId, 'items' => array_values($items),
                 'status' => 'preparing', 'date' => date('Y-m-d H:i:s'),
-                'checks' => [], 'comment' => '', 'archived' => false,
+                'checks' => [], 'comment' => '', 'archived' => false, 'messages' => [], 'readAdmin' => 0, 'readClient' => 0,
             ];
             writeJson('orders.json', $orders);
         });
@@ -77,14 +80,16 @@ switch ($action) {
         out(['ok' => true, 'orderId' => $id]);
 
     case 'my_orders':
-        $active = []; $archived = [];
-        foreach (getOrders() as $o) {
-            if (($o['posId'] ?? null) !== $posId) continue;
-            if (!empty($o['archived'])) $archived[] = $o; else $active[] = $o;
-        }
-        usort($active, fn($a, $b) => strcmp($b['date'], $a['date']));
-        usort($archived, fn($a, $b) => strcmp($b['date'], $a['date']));
-        out(['orders' => $active, 'archived' => $archived]);
+        out(listOrders('client', $posId));
+
+    case 'send_message':
+        requirePost();
+        out(['ok' => true, 'order' => addOrderMessage(requestOrderId(), 'client', (string)(body()['text'] ?? ''), $posId)]);
+
+    case 'mark_read':
+        requirePost();
+        markOrderRead(requestOrderId(), 'client', $posId);
+        out(['ok' => true]);
 
     default:
         fail('Невідома дія', 404);

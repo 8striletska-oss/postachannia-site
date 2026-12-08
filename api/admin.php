@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/push.php';
+require __DIR__ . '/orders.php';
 
 $action = $_GET['action'] ?? '';
 
@@ -61,7 +62,10 @@ function productFields(): array {
     if ($name === null || $unit === null) fail('Заповніть назву (до 100 символів) і одиницю (до 20)');
     if (!in_array($color, PRODUCT_COLORS, true)) $color = 'none';
     $active = array_key_exists('active', $b) ? (bool)$b['active'] : true;
-    return ['name' => $name, 'unit' => $unit, 'color' => $color, 'active' => $active];
+    $kind = ($b['kind'] ?? 'product') === 'menu' ? 'menu' : 'product';
+    $desc = text($b['description'] ?? '', 300, true);
+    if ($desc === null) fail('Опис до 300 символів');
+    return ['name' => $name, 'unit' => $unit, 'color' => $color, 'active' => $active, 'kind' => $kind, 'description' => $desc];
 }
 
 function productId(): string {
@@ -93,13 +97,19 @@ switch ($action) {
         out(['ok' => true]);
 
     case 'orders':
-        $active = []; $archived = [];
-        foreach (getOrders() as $o) {
-            if (!empty($o['archived'])) $archived[] = $o; else $active[] = $o;
-        }
-        usort($active, fn($a, $b) => strcmp($b['date'], $a['date']));
-        usort($archived, fn($a, $b) => strcmp($b['date'], $a['date']));
-        out(['orders' => $active, 'archived' => $archived]);
+        out(listOrders('admin', null));
+
+    case 'send_message':
+        requirePost();
+        out(['ok' => true, 'order' => addOrderMessage(requestOrderId(), 'admin', (string)($b['text'] ?? ''), null)]);
+
+    case 'mark_read':
+        requirePost();
+        markOrderRead(requestOrderId(), 'admin', null);
+        out(['ok' => true]);
+
+    case 'print_sheet':
+        out(['html' => printSheetHtml()]);
 
     case 'order_status':
         requirePost();
@@ -113,16 +123,10 @@ switch ($action) {
         }
         out(['ok' => true]);
 
-    case 'order_comment':
+    case 'order_comment': // старі версії: коментар тепер іде в чат
         requirePost();
-        $id = orderId();
-        $comment = text($b['comment'] ?? '', 500, true);
-        if ($comment === null) fail('Коментар до 500 символів');
-        [$before, $o] = updateOrder($id, function ($o) use ($comment) { $o['comment'] = $comment; return $o; });
-        if ($comment !== '' && $comment !== ($before['comment'] ?? '')) {
-            defer(fn() => pushTo('client', $o['posId'], 'Коментар до замовлення від ' . fmtDate($o['date']), $comment,
-                ['type' => 'comment', 'orderId' => $id]));
-        }
+        $comment = trim((string)($b['comment'] ?? ''));
+        if ($comment !== '') addOrderMessage(requestOrderId(), 'admin', $comment, null);
         out(['ok' => true]);
 
     case 'order_archive':

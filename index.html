@@ -97,6 +97,23 @@
   .toast.show { opacity: 1; }
   .flex-row { display: flex; gap: 10px; }
   .flex-row .btn { flex: 1; }
+
+  /* чат у замовленні */
+  .unread { background: var(--red); color: #fff; font-size: 11px; font-weight: 700; border-radius: 10px; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; vertical-align: middle; }
+  .chat { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .chat-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; margin-bottom: 8px; }
+  .msg { max-width: 85%; padding: 7px 10px; border-radius: 10px; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+  .msg.mine { align-self: flex-end; background: #3a2e0e; color: #ffe7a3; border-bottom-right-radius: 3px; }
+  .msg.theirs { align-self: flex-start; background: var(--surface2); color: var(--text); border-bottom-left-radius: 3px; }
+  .msg-meta { font-size: 10px; color: var(--text2); margin-top: 2px; }
+  .chat-form { display: flex; gap: 6px; }
+  .chat-form input { flex: 1; min-width: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 10px 12px; font-size: 14px; }
+  .chat-form input:focus { outline: none; border-color: var(--accent); }
+  .chat-empty { color: var(--text2); font-size: 13px; text-align: center; padding: 6px 0; }
+  .chat-toggle { margin-top: 10px; background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .menu-desc { font-size: 12px; color: var(--text2); margin-top: 3px; }
+  .badge-menu { background: var(--blue); color: #000; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; display: inline-block; margin-left: 6px; vertical-align: middle; }
+  .section-label { font-size: 12px; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; margin: 4px 0 8px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -191,7 +208,8 @@ let state = {
   orders: [],
   archived: [],
   currentScreen: 's-login',
-  viewArchivedList: false
+  viewArchivedList: false,
+  openChat: null
 };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -253,7 +271,7 @@ function logout() {
 function resetSession(message) {
   localStorage.removeItem('client_token');
   localStorage.removeItem('client_pos_name');
-  state = { pin: '', token: '', posId: '', products: [], cart: {}, orders: [], archived: [], currentScreen: 's-login', viewArchivedList: false };
+  state = { pin: '', token: '', posId: '', products: [], cart: {}, orders: [], archived: [], currentScreen: 's-login', viewArchivedList: false, openChat: null };
   renderPinDots();
   document.getElementById('pin-error').textContent = message;
   showScreen('s-login');
@@ -284,7 +302,8 @@ function renderHomeOrders() {
   el.innerHTML = recent.map(o => {
     const label = relativeDate(o.date);
     const commentHtml = o.comment ? `<div class="order-comment">💬 Адмін: ${esc(o.comment)}</div>` : '';
-    return `<div class="order-row"><div class="order-row-top"><span class="order-date">${label}</span><span class="status-badge status-${safeId(o.status)}">${esc(statusLabel(o.status))}</span></div>${commentHtml}</div>`;
+    const badge = o.unread ? `<span class="unread">${o.unread}</span>` : '';
+    return `<div class="order-row" style="cursor:pointer" onclick="openOrderChat('${safeId(o.id)}')"><div class="order-row-top"><span class="order-date">${label}</span><span><span class="status-badge status-${safeId(o.status)}">${esc(statusLabel(o.status))}</span>${badge}</span></div>${commentHtml}</div>`;
   }).join('');
 }
 function relativeDate(dateStr) {
@@ -313,7 +332,9 @@ function renderProducts() {
     return; 
   }
 
-  el.innerHTML = visibleProducts.map(p => {
+  const menus = visibleProducts.filter(p => p.kind === 'menu');
+  const plain = visibleProducts.filter(p => p.kind !== 'menu');
+  const row = p => {
     const qty = state.cart[p.id] || 0;
     // Виправлений синтаксис передачі класу кольору
     const colorClass = p.color === 'green' || p.color === 'red' ? `highlight-${p.color}` : '';
@@ -321,14 +342,16 @@ function renderProducts() {
     const badge = p.color === 'red' ? '<br><span class="badge-skoroport">Скоропорт</span>' : '';
     
     return `<div class="product-item ${colorClass}">
-      <div class="product-name"><strong>${esc(p.name)}</strong>${badge}<br><small style="color:var(--text2);font-size:12px">${esc(p.unit)}</small></div>
+      <div class="product-name"><strong>${esc(p.name)}</strong>${p.kind === 'menu' ? '<span class="badge-menu">Меню</span>' : ''}${badge}${p.description ? `<div class="menu-desc">${esc(p.description)}</div>` : ''}<small style="display:block;color:var(--text2);font-size:12px">${esc(p.unit)}</small></div>
       <div class="qty-control">
         <button class="qty-btn" onclick="changeQty('${id}',-1)">−</button>
         <div class="qty-val" id="qty-${id}">${qty}</div>
         <button class="qty-btn" onclick="changeQty('${id}',1)">+</button>
       </div>
     </div>`;
-  }).join('');
+  };
+  el.innerHTML = (menus.length ? '<div class="section-label">Меню</div>' + menus.map(row).join('') + (plain.length ? '<div class="section-label" style="margin-top:14px">Продукти</div>' : '') : '')
+    + plain.map(row).join('');
 }
 
 function changeQty(id, delta) {
@@ -341,7 +364,7 @@ function goToConfirm() {
   if (!items.length) { showToast('Оберіть хоча б один продукт'); return; }
   el.innerHTML = items.map(id => {
     const p = state.products.find(x => x.id === id); if (!p) return '';
-    return `<div class="confirm-item"><span class="confirm-name">${esc(p.name)}</span><span class="confirm-qty">${state.cart[id]} ${esc(p.unit)}</span></div>`;
+    return `<div class="confirm-item"><span class="confirm-name">${esc(p.name)}${p.description ? `<div class="menu-desc">${esc(p.description)}</div>` : ''}</span><span class="confirm-qty">${state.cart[id]} ${esc(p.unit)}</span></div>`;
   }).join('');
   showScreen('s-confirm');
 }
@@ -351,7 +374,39 @@ async function submitOrder() {
   if (res.error) { showToast('Помилка: ' + res.error); return; }
   state.cart = {}; showToast('✓ Замовлення відправлено!'); await loadHomeOrders(); setTimeout(() => showScreen('s-home'), 1200);
 }
-async function goToOrdersList() { await loadHomeOrders(); setClientOrderView(false); showScreen('s-orders'); }
+async function goToOrdersList() { state.openChat = null; await loadHomeOrders(); setClientOrderView(false); showScreen('s-orders'); }
+async function openOrderChat(id) {
+  await loadHomeOrders();
+  state.openChat = id;
+  setClientOrderView(!!state.archived.find(o => o.id === id));
+  showScreen('s-orders');
+  markChatRead(id);
+}
+function toggleChat(id) {
+  state.openChat = state.openChat === id ? null : id;
+  renderOrdersList();
+  if (state.openChat) { markChatRead(id); document.getElementById('chat-input-' + id)?.focus(); }
+}
+async function markChatRead(id) {
+  const o = [...state.orders, ...state.archived].find(x => x.id === id);
+  if (!o || !o.unread) return;
+  o.unread = 0;
+  renderOrdersList(); renderHomeOrders();
+  await api('mark_read', { id });
+}
+async function sendChat(id) {
+  const input = document.getElementById('chat-input-' + id);
+  const text = input.value.trim();
+  if (!text) return;
+  input.disabled = true;
+  const res = await api('send_message', { id, text });
+  input.disabled = false;
+  if (res.error) { showToast('Помилка: ' + res.error); return; }
+  input.value = '';
+  for (const list of [state.orders, state.archived]) { const i = list.findIndex(x => x.id === id); if (i >= 0) list[i] = res.order; }
+  renderOrdersList(); renderHomeOrders();
+  document.getElementById('chat-input-' + id)?.focus();
+}
 function setClientOrderView(isArchive) {
   state.viewArchivedList = isArchive;
   document.getElementById('client-sub-tab-active').classList.toggle('active', !isArchive);
@@ -361,11 +416,20 @@ function setClientOrderView(isArchive) {
 function renderOrdersList() {
   const el = document.getElementById('orders-list'); const list = state.viewArchivedList ? state.archived : state.orders;
   if (!list.length) { el.innerHTML = `<div class="no-orders">${state.viewArchivedList ? 'Архів порожній' : 'Активних замовлень немає'}</div>`; return; }
-  el.innerHTML = list.map(o => {
-    const items = (o.items || []).map(i => `${esc(i.name)} ${esc(i.qty)}${esc(i.unit)}`).join(', ');
-    const commentHtml = o.comment ? `<div class="order-comment" style="margin-top:8px">💬 Коментар адміна: ${esc(o.comment)}</div>` : '';
-    return `<div class="order-card"><div class="order-card-header"><span class="order-card-date">${relativeDate(o.date)}</span><span class="status-badge status-${safeId(o.status)}">${esc(statusLabel(o.status))}</span></div><div class="order-card-items">${items}</div>${commentHtml}</div>`;
-  }).join('');
+  keepDrafts(() => {
+    el.innerHTML = list.map(o => {
+      const oid = safeId(o.id);
+      const items = (o.items || []).map(i => `${esc(i.name)} ${esc(i.qty)}${esc(i.unit)}`).join(', ');
+      const n = (o.messages || []).length;
+      const open = state.openChat === o.id;
+      const toggle = `<button class="chat-toggle" onclick="toggleChat('${oid}')">💬 ${open ? 'Згорнути чат' : (n ? 'Чат (' + n + ')' : 'Написати адміну')}${o.unread ? `<span class="unread">${o.unread}</span>` : ''}</button>`;
+      return `<div class="order-card"><div class="order-card-header"><span class="order-card-date">${relativeDate(o.date)}</span><span class="status-badge status-${safeId(o.status)}">${esc(statusLabel(o.status))}</span></div><div class="order-card-items">${items}</div>${toggle}${open ? chatHtml(o, 'client', 'sendChat') : ''}</div>`;
+    }).join('');
+  });
+  if (state.openChat && state.currentScreen === 's-orders') {
+    const o = list.find(x => x.id === state.openChat);
+    if (o && o.unread) markChatRead(o.id);
+  }
 }
 async function api(action, body) {
   try {
@@ -396,6 +460,34 @@ async function refreshQuiet() {
   if (!state.token) return;
   await loadHomeOrders();
   if (state.currentScreen === 's-orders') renderOrdersList();
+}
+
+// ---- чат у замовленні ----
+function msgTime(s) {
+  const d = new Date(String(s).replace(' ', 'T'));
+  if (isNaN(d)) return '';
+  return d.toLocaleDateString('uk', {day:'2-digit', month:'2-digit'}) + ' ' + d.toLocaleTimeString('uk', {hour:'2-digit', minute:'2-digit'});
+}
+function chatHtml(o, me, sendFn) {
+  const oid = safeId(o.id);
+  const msgs = o.messages || [];
+  const list = msgs.length
+    ? msgs.map(m => `<div class="msg ${m.from === me ? 'mine' : 'theirs'}">${esc(m.text)}<div class="msg-meta">${m.from === 'admin' ? 'Адмін' : esc(o.posId)} · ${msgTime(m.at)}</div></div>`).join('')
+    : '<div class="chat-empty">Повідомлень ще немає</div>';
+  return `<div class="chat"><div class="chat-list" id="chat-list-${oid}">${list}</div>
+    <form class="chat-form" onsubmit="event.preventDefault(); ${sendFn}('${oid}')">
+      <input id="chat-input-${oid}" maxlength="500" placeholder="Повідомлення..." autocomplete="off">
+      <button class="btn btn-primary btn-sm" style="width:auto;display:inline-block">➤</button>
+    </form></div>`;
+}
+function scrollChats() { document.querySelectorAll('.chat-list').forEach(l => l.scrollTop = l.scrollHeight); }
+function keepDrafts(render) {
+  const drafts = {}; let focused = null;
+  document.querySelectorAll('[id^="chat-input-"]').forEach(i => { drafts[i.id] = i.value; if (document.activeElement === i) focused = i.id; });
+  render();
+  for (const [id, v] of Object.entries(drafts)) { const i = document.getElementById(id); if (i) i.value = v; }
+  if (focused) document.getElementById(focused)?.focus();
+  scrollChats();
 }
 let toastTimer;
 function showToast(msg) {

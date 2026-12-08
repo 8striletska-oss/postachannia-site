@@ -76,6 +76,7 @@ function requirePost(): void {
 /** Текст із запиту: без керівних символів, обрізаний по краях, довжина 1..$max (або 0..$max, якщо $allowEmpty). */
 function text($v, int $max, bool $allowEmpty = false): ?string {
     if (!is_string($v)) return $allowEmpty && $v === null ? '' : null;
+    $v = preg_replace('/\R/u', ' ', $v) ?? '';
     $v = trim(preg_replace('/[\x00-\x1F\x7F]/u', '', $v) ?? '');
     if ($v === '') return $allowEmpty ? '' : null;
     if (!preg_match('/^.{1,' . $max . '}$/us', $v)) return null;
