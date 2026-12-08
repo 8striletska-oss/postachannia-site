@@ -64,13 +64,16 @@ function fcmAccessToken(array $sa, ?string &$error = null): ?string {
 }
 
 /** Надсилає одне сповіщення. Повертає 'ok', 'gone' (пристрій більше не існує) або текст помилки. */
-function fcmSend(array $sa, string $access, string $deviceToken, string $title, string $text, array $data): string {
+function fcmSend(array $sa, string $access, string $deviceToken, string $title, string $text, array $data, ?string $webLink = null): string {
     $msg = ['message' => [
         'token' => $deviceToken,
         'notification' => ['title' => $title, 'body' => $text],
         'data' => array_map('strval', $data),
         'android' => ['priority' => 'HIGH', 'notification' => ['channel_id' => 'orders']],
     ]];
+    if ($webLink !== null) {
+        $msg['message']['webpush'] = ['headers' => ['Urgency' => 'high'], 'fcm_options' => ['link' => $webLink]];
+    }
     [$code, $res] = httpPost('https://fcm.googleapis.com/v1/projects/' . rawurlencode($sa['project_id']) . '/messages:send',
         json_encode($msg, JSON_UNESCAPED_UNICODE),
         ['Content-Type: application/json; charset=utf-8', 'Authorization: Bearer ' . $access]);
@@ -91,16 +94,19 @@ function pushTo(string $role, ?string $posId, string $title, string $text, array
     foreach (readJson('devices.json') as $tok => $d) {
         if (($d['role'] ?? '') !== $role || !isset($sessions[$d['sess'] ?? ''])) continue;
         if ($role === 'client' && ($d['posId'] ?? null) !== $posId) continue;
-        $targets[] = (string)$tok;
+        $targets[(string)$tok] = ($d['platform'] ?? 'android') === 'web';
     }
     if (!$targets) return [0, 0, 'немає пристроїв'];
     $err = null;
     $access = fcmAccessToken($sa, $err);
     if (!$access) { error_log('postachannia push: ' . $err); return [0, count($targets), $err]; }
 
+    $base = siteBase();
+    $link = $base === null ? null : $base . ($role === 'admin' ? '/admin/' : '/');
     $sent = 0; $failed = 0; $last = null; $gone = [];
-    foreach ($targets as $tok) {
-        $r = fcmSend($sa, $access, $tok, $title, $text, $data);
+    foreach ($targets as $tok => $isWeb) {
+        $tok = (string)$tok;
+        $r = fcmSend($sa, $access, $tok, $title, $text, $data, $isWeb ? $link : null);
         if ($r === 'ok') $sent++;
         elseif ($r === 'gone') $gone[] = $tok;
         else { $failed++; $last = $r; error_log('postachannia push: ' . $r); }

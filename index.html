@@ -131,6 +131,7 @@
     <h3>Активні замовлення</h3>
     <div id="home-orders-list"><div class="no-orders">Завантаження...</div></div>
   </div>
+  <button class="btn btn-secondary" id="push-btn" style="display:none;margin-bottom:20px" onclick="enablePush(true)">🔔 Увімкнути сповіщення</button>
   <button class="btn btn-primary" onclick="goToProducts()">📋 Створити замовлення</button>
   <button class="btn btn-secondary" onclick="goToOrdersList()">📦 Мої замовлення / Архів</button>
   <div class="logout-btn"><button class="btn btn-danger" onclick="logout()">Вийти</button></div>
@@ -174,6 +175,10 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="push-web.js"></script>
 <script>
 const API = 'api/client.php';
 localStorage.removeItem('client_posId'); // старий формат входу без токена
@@ -197,6 +202,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('home-posid').textContent = state.posId;
     showScreen('s-home');
     await refreshCurrentScreen();
+    enablePush(false);
   } else {
     renderPinDots();
   }
@@ -238,6 +244,7 @@ async function attemptLogin() {
   document.getElementById('home-posid').textContent = res.posId;
   await refreshCurrentScreen();
   showScreen('s-home');
+  enablePush(false);
 }
 function logout() {
   if (state.token) api('logout', {});
@@ -370,6 +377,25 @@ async function api(action, body) {
     if (r.status === 401 && action !== 'login') { resetSession(res.error || 'Увійдіть знову'); return { error: res.error || 'Увійдіть знову' }; }
     return res;
   } catch(e) { return { error: 'Мережева помилка' }; }
+}
+// ---- сповіщення в браузері ----
+async function enablePush(ask) {
+  if (!window.WebPush) return;
+  try {
+    const r = await WebPush.enable(t => api('register_device', { fcmToken: t, platform: 'web' }), ask);
+    if (ask) showToast({ granted: 'Сповіщення увімкнено', denied: 'Сповіщення заборонені в налаштуваннях браузера', unsupported: 'Цей браузер не підтримує сповіщення' }[r] || 'Сповіщення не увімкнено');
+    if (r === 'granted') WebPush.onMessage((title, body) => { refreshQuiet(); showToast(body || title); });
+  } catch (e) { if (ask) showToast('Не вдалося увімкнути сповіщення'); }
+  updatePushBtn();
+}
+function updatePushBtn() {
+  const st = window.WebPush ? WebPush.state() : 'unsupported';
+  document.getElementById('push-btn').style.display = st === 'default' ? 'block' : 'none';
+}
+async function refreshQuiet() {
+  if (!state.token) return;
+  await loadHomeOrders();
+  if (state.currentScreen === 's-orders') renderOrdersList();
 }
 let toastTimer;
 function showToast(msg) {

@@ -120,6 +120,7 @@
   <div class="topbar">
     <div class="topbar-title">🍔🥤 ПОСТАЧАННЯ — АДМІН</div>
     <div>
+      <button class="btn btn-secondary btn-sm" id="push-btn" onclick="enablePush(true)" style="margin-right:8px;display:none">🔔 Сповіщення</button>
       <button class="btn btn-secondary btn-sm" onclick="refreshCurrentTab()" style="margin-right:8px">🔄 Оновити</button>
       <button class="btn btn-danger btn-sm" onclick="adminLogout()">Вийти</button>
     </div>
@@ -216,6 +217,10 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script src="../push-web.js"></script>
 <script>
 const API = '/arm/api/admin.php';
 let allOrders = [], archivedOrders = [], allProducts = [], allPins = [], currentTab = 'orders';
@@ -230,6 +235,7 @@ function checkAuth() {
     document.getElementById('auth-screen').style.display = 'none';
     document.getElementById('app-content').classList.add('authenticated');
     loadOrders();
+    enablePush(false);
   } else {
     document.getElementById('auth-screen').style.display = 'flex';
     document.getElementById('app-content').classList.remove('authenticated');
@@ -599,6 +605,17 @@ async function pushTest() {
   const res = await api('push_test', {});
   if (res.error) { showToast('Помилка: ' + res.error); return; }
   showToast(res.sent ? `Надіслано на ${res.sent} пристр.` : 'Не надіслано: ' + (res.error || 'невідома причина'));
+}
+// ---- сповіщення в браузері ----
+async function enablePush(ask) {
+  if (!window.WebPush) return;
+  try {
+    const r = await WebPush.enable(t => api('register_device', { fcmToken: t, platform: 'web' }), ask);
+    if (ask) showToast({ granted: 'Сповіщення увімкнено', denied: 'Сповіщення заборонені в налаштуваннях браузера', unsupported: 'Цей браузер не підтримує сповіщення' }[r] || 'Сповіщення не увімкнено');
+    if (r === 'granted') WebPush.onMessage((title, body) => { if (currentTab === 'orders') loadOrders(); showToast(body ? title + ': ' + body : title); });
+  } catch (e) { if (ask) showToast('Не вдалося увімкнути сповіщення'); }
+  const st = window.WebPush ? WebPush.state() : 'unsupported';
+  document.getElementById('push-btn').style.display = st === 'default' ? 'inline-block' : 'none';
 }
 let toastTimer;
 function showToast(msg) {

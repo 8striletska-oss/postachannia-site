@@ -241,9 +241,10 @@ function registerDevice(array $sess): void {
     requirePost();
     $tok = body()['fcmToken'] ?? '';
     if (!is_string($tok) || !preg_match('/^[A-Za-z0-9:_\-]{20,4096}$/', $tok)) fail('Невірний токен пристрою');
-    locked(function () use ($tok, $sess) {
+    $platform = (body()['platform'] ?? '') === 'web' ? 'web' : 'android';
+    locked(function () use ($tok, $sess, $platform) {
         $d = readJson('devices.json');
-        $d[$tok] = ['sess' => $sess['hash'], 'role' => $sess['role'], 'posId' => $sess['posId'], 'updated' => time()];
+        $d[$tok] = ['sess' => $sess['hash'], 'role' => $sess['role'], 'posId' => $sess['posId'], 'platform' => $platform, 'updated' => time()];
         writeJson('devices.json', $d);
     });
     out(['ok' => true]);
@@ -253,6 +254,15 @@ function logoutSession(array $sess): void {
     requirePost();
     locked(fn() => revokeSessions(fn($h) => $h === $sess['hash']));
     out(['ok' => true]);
+}
+
+/** Адреса сайту (https://домен/arm) — для посилань у сповіщеннях браузера. */
+function siteBase(): ?string {
+    $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || ($_SERVER['REQUEST_SCHEME'] ?? '') === 'https';
+    $host = $_SERVER['HTTP_HOST'] ?? '';
+    if (!$https || !preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) return null;
+    $dir = rtrim(str_replace('\\', '/', dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/x/api/x.php'))), '/');
+    return 'https://' . $host . $dir;
 }
 
 function fmtDate(string $date): string {
