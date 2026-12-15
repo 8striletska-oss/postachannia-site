@@ -14,8 +14,12 @@ const ADMIN_SESSION_TTL  = 14 * 86400;
 const FAIL_WINDOW        = 900;        // 15 хвилин
 const FAIL_LIMIT_IP      = 5;          // невдалих спроб з однієї адреси за вікно
 const FAIL_LIMIT_ALL     = 100;        // невдалих спроб з усіх адрес разом за вікно
-const ORDER_STATUSES     = ['received', 'preparing', 'onway', 'refused'];
-const STATUS_LABELS      = ['received' => 'Отримано', 'preparing' => 'Готується', 'onway' => 'На шляху', 'refused' => 'Відмова'];
+// 'received' лишається лише для старих замовлень.
+const ORDER_STATUSES     = ['preparing', 'flight', 'onway', 'delayed', 'destroyed', 'refused', 'received'];
+const STATUS_LABELS      = [
+    'preparing' => 'Готується', 'flight' => 'Замовлено виліт', 'onway' => 'На шляху', 'delayed' => 'Затримка',
+    'destroyed' => 'Знищено', 'refused' => 'Відмова', 'received' => 'Отримано',
+];
 const PRODUCT_COLORS     = ['none', 'green', 'red'];
 
 header('Content-Type: application/json; charset=utf-8');

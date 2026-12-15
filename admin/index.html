@@ -18,7 +18,10 @@
 
   .app { display: none; flex-direction: column; min-height: 100dvh; }
   .app.authenticated { display: flex; }
-  .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+  .switcher { display: inline-flex; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 3px; }
+  .switcher a { padding: 6px 14px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--text2); text-decoration: none; }
+  .switcher a.on { background: var(--accent); color: #000; }
+  .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
   .topbar-title { font-size: 16px; font-weight: 700; color: var(--accent); }
   .tabs { display: flex; gap: 4px; background: var(--surface2); border-bottom: 1px solid var(--border); padding: 8px 12px; overflow-x: auto; }
   .tab { padding: 8px 16px; border-radius: 8px; border: none; background: none; color: var(--text2); font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
@@ -46,6 +49,9 @@
   .status-preparing { background: #2a2010; color: var(--orange); }
   .status-onway { background: #102040; color: var(--blue); }
   .status-refused { background: #2a1010; color: var(--red); }
+  .status-flight { background: #2a1f40; color: #bc8cff; }
+  .status-delayed { background: #3a2410; color: #f0883e; }
+  .status-destroyed { background: #4a0f0f; color: #ff9a9a; }
 
   .status-select { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
   .status-opt { padding: 7px 12px; border-radius: 8px; border: 2px solid var(--border); background: var(--surface2); color: var(--text2); font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s; }
@@ -135,10 +141,10 @@
 
 <div class="app" id="app-content">
   <div class="topbar">
-    <div class="topbar-title">🍔🥤 ПОСТАЧАННЯ — АДМІН</div>
+    <div class="topbar-title">🍔🥤 АДМІН</div>
+    <div class="switcher"><a class="on">Постачання</a><a href="calendar.html">Графік</a></div>
     <div>
       <button class="btn btn-secondary btn-sm" id="push-btn" onclick="enablePush(true)" style="margin-right:8px;display:none">🔔 Сповіщення</button>
-      <button class="btn btn-secondary btn-sm" onclick="refreshCurrentTab()" style="margin-right:8px">🔄 Оновити</button>
       <button class="btn btn-danger btn-sm" onclick="adminLogout()">Вийти</button>
     </div>
   </div>
@@ -314,6 +320,11 @@ function setOrderView(isArchive) {
   renderOrders();
 }
 
+// Автооновлення: кожні 30 с, поки сторінка на екрані, і одразу при поверненні на неї.
+function autoRefresh() { if (!document.hidden && adminToken && currentTab === 'orders') loadOrders(); }
+setInterval(autoRefresh, 30000);
+document.addEventListener('visibilitychange', autoRefresh);
+
 function refreshCurrentTab() {
   if (currentTab === 'orders') loadOrders();
   if (currentTab === 'products') loadProducts();
@@ -322,6 +333,7 @@ function refreshCurrentTab() {
 
 async function loadOrders() {
   const res = await api('orders');
+  if (res.error || !res.orders) return; // немає зв'язку: лишаємо те, що вже на екрані
   allOrders = res.orders || [];
   archivedOrders = res.archived || [];
   populatePosFilter();
@@ -350,8 +362,8 @@ function orderCard(o) {
   const oid = safeId(o.id);
   const d = new Date(o.date);
   const dateStr = d.toLocaleDateString('uk', {day:'2-digit',month:'2-digit',year:'numeric'}) + ' ' + d.toLocaleTimeString('uk', {hour:'2-digit',minute:'2-digit'});
-  const statusLabels = {received:'Отримано', preparing:'Готується', onway:'На шляху', refused:'Відмова'};
-  const statusOpts = Object.entries(statusLabels).map(([k,v]) =>
+  const statusLabels = {preparing:'Готується', flight:'Замовлено виліт', onway:'На шляху', delayed:'Затримка', destroyed:'Знищено', refused:'Відмова', received:'Отримано'};
+  const statusOpts = Object.entries(statusLabels).filter(([k]) => k !== 'received' || o.status === 'received').map(([k,v]) =>
     `<div class="status-opt ${o.status===k?'active':''}" onclick="setStatus('${oid}','${k}',this)">${v}</div>`
   ).join('');
   const items = (o.items||[]).map(item => {
@@ -437,7 +449,7 @@ async function setStatus(orderId, status, el) {
   card.querySelectorAll('.status-opt').forEach(s => s.classList.remove('active'));
   el.classList.add('active');
   const badge = card.querySelector('.status-badge');
-  const labels = {received:'Отримано', preparing:'Готується', onway:'На шляху', refused:'Відмова'};
+  const labels = {preparing:'Готується', flight:'Замовлено виліт', onway:'На шляху', delayed:'Затримка', destroyed:'Знищено', refused:'Відмова', received:'Отримано'};
   badge.textContent = labels[status];
   badge.className = 'status-badge status-' + status;
   showToast('Статус оновлено');

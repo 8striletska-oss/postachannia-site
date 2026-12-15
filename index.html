@@ -52,6 +52,9 @@
   .status-preparing { background: #2a2010; color: var(--orange); }
   .status-onway { background: #102040; color: var(--blue); }
   .status-refused { background: #2a1010; color: var(--red); }
+  .status-flight { background: #2a1f40; color: #bc8cff; }
+  .status-delayed { background: #3a2410; color: #f0883e; }
+  .status-destroyed { background: #4a0f0f; color: #ff9a9a; }
   .no-orders { color: var(--text2); font-size: 14px; text-align: center; padding: 12px 0; }
 
   .btn { display: block; width: 100%; padding: 16px; border-radius: var(--radius); border: none; font-size: 16px; font-weight: 600; cursor: pointer; text-align: center; transition: opacity .15s; }
@@ -142,7 +145,6 @@
       <div class="pos-label">Позиція</div>
       <div class="pos-name" id="home-posid">—</div>
     </div>
-    <button class="btn btn-secondary btn-sm" onclick="refreshCurrentScreen()" style="width:auto">🔄 Оновити дані</button>
   </div>
   <div class="last-order-block">
     <h3>Активні замовлення</h3>
@@ -159,7 +161,6 @@
   <div class="screen-header">
     <button class="back-btn" onclick="showScreen('s-home')">←</button>
     <div class="screen-title">Оберіть продукты</div>
-    <button class="btn btn-secondary btn-sm" onclick="refreshCurrentScreen()">🔄</button>
   </div>
   <div id="products-list" style="flex:1;overflow-y:auto;margin-bottom:16px;"></div>
   <button class="btn btn-primary" onclick="goToConfirm()">Переглянути список →</button>
@@ -181,7 +182,6 @@
   <div class="screen-header">
     <button class="back-btn" onclick="showScreen('s-home')">←</button>
     <div class="screen-title">Історія замовлень</div>
-    <button class="btn btn-secondary btn-sm" onclick="refreshCurrentScreen()">🔄</button>
   </div>
   <div class="sub-tabs">
     <button class="sub-tab active" id="client-sub-tab-active" onclick="setClientOrderView(false)">Активні</button>
@@ -287,10 +287,10 @@ async function refreshCurrentScreen() {
   if (state.currentScreen === 's-home') await loadHomeOrders();
   else if (state.currentScreen === 's-products') { await loadProducts(); renderProducts(); }
   else if (state.currentScreen === 's-orders') { await loadHomeOrders(); renderOrdersList(); }
-  showToast('Дані оновлено');
 }
 async function loadHomeOrders() {
   const res = await api('my_orders', null);
+  if (res.error || !res.orders) return; // немає зв'язку: лишаємо те, що вже на екрані
   state.orders = res.orders || [];
   state.archived = res.archived || [];
   renderHomeOrders();
@@ -313,7 +313,7 @@ function relativeDate(dateStr) {
   if (diff === 1) return 'Вчора'; if (diff === 2) return 'Позавчора';
   return d.toLocaleDateString('uk', {day:'2-digit',month:'2-digit',year:'numeric'});
 }
-function statusLabel(s) { return {received:'Отримано', preparing:'Готується', onway:'На шляху', refused:'Відмова'}[s] || s; }
+function statusLabel(s) { return {preparing:'Готується', flight:'Замовлено виліт', onway:'На шляху', delayed:'Затримка', destroyed:'Знищено', refused:'Відмова', received:'Отримано'}[s] || s; }
 async function loadProducts() {
   const res = await api('products', null);
   state.products = res.products || [];
@@ -442,6 +442,10 @@ async function api(action, body) {
     return res;
   } catch(e) { return { error: 'Мережева помилка' }; }
 }
+// ---- автооновлення: кожні 30 с, поки сторінка на екрані, і одразу при поверненні на неї ----
+setInterval(() => { if (!document.hidden) refreshQuiet(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshQuiet(); });
+
 // ---- сповіщення в браузері ----
 async function enablePush(ask) {
   if (!window.WebPush) return;

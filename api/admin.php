@@ -74,6 +74,42 @@ function productId(): string {
     return $id;
 }
 
+/** Перевіряє і чистить стан графіка доставок: лише відомі поля потрібних типів. */
+function calendarState($s): array {
+    if (!is_array($s) || !is_array($s['pos'] ?? null)) fail('Невірні дані графіка');
+    $int = fn($v, $min, $max, $def) => is_numeric($v) ? max($min, min($max, (int)$v)) : $def;
+    $date = fn($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : '';
+    $out = [
+        'limit' => $int($s['limit'] ?? 4, 1, 50, 4),
+        'per'   => $int($s['per'] ?? 2, 1, 10, 2),
+        'days'  => $int($s['days'] ?? 35, 7, 120, 35),
+        'maxs'  => $int($s['maxs'] ?? 10, 1, 60, 10),
+        'dur'   => [],
+        'pos'   => [],
+        'urg'   => [],
+        'extra' => [],
+    ];
+    foreach (['w', 'f', 'b'] as $t) $out['dur'][$t] = $int($s['dur'][$t] ?? 4, 1, 60, 4);
+    foreach (array_slice($s['pos'], 0, 200) as $p) {
+        if (!is_array($p)) continue;
+        $name = text($p['n'] ?? '', 60) ?? 'Позиція';
+        $u = [];
+        foreach (['w', 'f', 'b'] as $t) $u[$t] = $date($p['u'][$t] ?? '');
+        $out['pos'][] = ['n' => $name, 'u' => $u];
+    }
+    if (!$out['pos']) fail('У графіку має бути хоча б одна позиція');
+    foreach ((is_array($s['urg'] ?? null) ? $s['urg'] : []) as $k => $v) {
+        if ($v && preg_match('/^\d{1,3}\|[wfb]$/', (string)$k)) $out['urg'][(string)$k] = true;
+    }
+    foreach ((is_array($s['extra'] ?? null) ? $s['extra'] : []) as $k => $v) {
+        if ($date((string)$k) !== '') $out['extra'][(string)$k] = $int($v, 1, 10, 1);
+    }
+    // Порожні словники мають лишатися об'єктами в JSON.
+    if (!$out['urg']) $out['urg'] = new stdClass();
+    if (!$out['extra']) $out['extra'] = new stdClass();
+    return $out;
+}
+
 switch ($action) {
     case 'logout':
         logoutSession($sess);
@@ -227,6 +263,24 @@ switch ($action) {
             if ($ids) revokeSessions(fn($h, $x) => ($x['role'] ?? '') === 'client' && in_array($x['posId'] ?? null, $ids, true));
         });
         out(['ok' => true]);
+
+    case 'calendar_get':
+        $c = readJson('calendar.json');
+        out(['state' => $c['state'] ?? null, 'version' => (int)($c['version'] ?? 0)]);
+
+    case 'calendar_save':
+        requirePost();
+        $state = calendarState($b['state'] ?? null);
+        $version = (int)($b['version'] ?? -1);
+        $res = locked(function () use ($state, $version) {
+            $c = readJson('calendar.json');
+            $cur = (int)($c['version'] ?? 0);
+            if ($cur !== $version) return ['conflict' => true, 'state' => $c['state'] ?? null, 'version' => $cur];
+            writeJson('calendar.json', ['state' => $state, 'version' => $cur + 1, 'updated' => date('c')]);
+            return ['ok' => true, 'version' => $cur + 1];
+        });
+        if (!empty($res['conflict'])) out(['error' => 'Графік змінив інший адмін', 'state' => $res['state'], 'version' => $res['version']], 409);
+        out($res);
 
     case 'diagnostics':
         $sa = fcmServiceAccount();

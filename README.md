@@ -4,7 +4,8 @@
 
 ```
 index.html            сторінка позицій (вхід за PIN, замовлення)
-admin/index.html      адмін-панель
+admin/index.html      адмін-панель: «Постачання»
+admin/calendar.html   адмін-панель: «Графік» доставок (той самий вхід, дані на сервері)
 sw.js                 service worker: сповіщення в браузері (сторінки не кешує)
 push-web.js           підключення сповіщень у браузері
 firebase-config.js    налаштування Firebase для браузера (не секретні)
@@ -31,7 +32,7 @@ api/config.sample.php зразок налаштувань → скопіюват
 ## Як оновити сайт
 
 1. **Зробіть резервну копію** папки `www/8sr.info/arm/` і папки з даними.
-2. Залийте в `arm/` файли з цього репозиторію: `index.html`, `admin/index.html`, `sw.js`, `push-web.js`, `firebase-config.js`, усе з `api/`. Новий `sw.js` замінює старий: він прибирає старий кеш сторінок. `manifest.json` не чіпайте.
+2. Залийте в `arm/` файли з цього репозиторію: `index.html`, `admin/index.html`, `admin/calendar.html`, `sw.js`, `push-web.js`, `firebase-config.js`, усе з `api/`. Новий `sw.js` замінює старий: він прибирає старий кеш сторінок. `manifest.json` не чіпайте.
 3. **Видаліть** старі `arm/api/storage.php` (у ньому старий пароль) і `arm/api/.htaccess`.
 4. Скопіюйте `api/config.sample.php` у `api/config.php` і заповніть:
    - `DATA_DIR`: шлях до папки з даними. Якщо дані лежать у `www/data`, нічого міняти не треба.
@@ -73,7 +74,7 @@ api/config.sample.php зразок налаштувань → скопіюват
 `api/admin.php?action=`
 - `login` POST `{password}` → `{ok, token}`
 - `orders` GET → `{orders, archived}`
-- `order_status` POST `{id, status}` (`received|preparing|onway|refused`)
+- `order_status` POST `{id, status}` (`preparing|flight|onway|delayed|destroyed|refused`; `received` — лише для старих)
 - `send_message` POST `{id, text}` → `{ok, order}` (чат замовлення)
 - `mark_read` POST `{id}`
 - `print_sheet` GET → `{html}` (аркуш «Замовлення до видачі»: усі «Готується», по позиціях)
@@ -87,6 +88,8 @@ api/config.sample.php зразок налаштувань → скопіюват
 - `pins` GET / POST `{pin, id}`
 - `delete_pin` POST `{pin}`
 - `change_password` POST `{current, new}`
+- `calendar_get` GET → `{state, version}` (графік доставок; `state: null`, якщо ще не зберігали)
+- `calendar_save` POST `{state, version}` → `{ok, version}`; `409` з актуальними `{state, version}`, якщо графік щойно змінив інший адмін
 - `diagnostics` GET
 - `push_test` POST
 - `register_device` POST `{fcmToken}`
