@@ -97,17 +97,53 @@ function calendarState($s): array {
         foreach (['w', 'f', 'b'] as $t) $u[$t] = $date($p['u'][$t] ?? '');
         $out['pos'][] = ['n' => $name, 'u' => $u];
     }
-    if (!$out['pos']) fail('У графіку має бути хоча б одна позиція');
     foreach ((is_array($s['urg'] ?? null) ? $s['urg'] : []) as $k => $v) {
         if ($v && preg_match('/^\d{1,3}\|[wfb]$/', (string)$k)) $out['urg'][(string)$k] = true;
     }
     foreach ((is_array($s['extra'] ?? null) ? $s['extra'] : []) as $k => $v) {
         if ($date((string)$k) !== '') $out['extra'][(string)$k] = $int($v, 1, 10, 1);
     }
-    // Порожні словники мають лишатися об'єктами в JSON.
-    if (!$out['urg']) $out['urg'] = new stdClass();
-    if (!$out['extra']) $out['extra'] = new stdClass();
     return $out;
+}
+
+/**
+ * Позиції графіка = позиції з пін-кодів «Постачання» (за абеткою). Дані графіка прив'язуються за назвою.
+ * Позиції графіка, яких немає серед пін-кодів, лишаються в кінці з linked=false — їх можна видалити.
+ * Позначки ⚡ (urg) прив'язані до номера рядка, тому переносяться на нові номери.
+ */
+function syncCalendar(array $st): array {
+    $ids = array_values(array_unique(array_map('strval', array_column(getPins(), 'id'))));
+    sort($ids, SORT_STRING);
+    $old = $st['pos'];
+    // Якщо назва повторюється (наприклад, стару позицію графіка перейменували на назву з «Постачання»),
+    // беремо рядок, де заповнено більше дат.
+    $filled = fn($p) => count(array_filter($p['u']));
+    $byName = [];
+    foreach ($old as $i => $p) {
+        if (!isset($byName[$p['n']]) || $filled($p) > $filled($old[$byName[$p['n']]])) $byName[$p['n']] = $i;
+    }
+    $new = []; $map = []; $used = [];
+    foreach ($ids as $id) {
+        $i = $byName[$id] ?? null;
+        $new[] = ['n' => $id, 'u' => $i !== null ? $old[$i]['u'] : ['w' => '', 'f' => '', 'b' => ''], 'linked' => true];
+        if ($i !== null) { $map[$i] = count($new) - 1; $used[$i] = true; }
+    }
+    foreach ($old as $i => $p) {
+        if (isset($used[$i])) continue;
+        if (in_array($p['n'], $ids, true) && $filled($p) === 0) continue; // порожній дублікат
+        $new[] = ['n' => $p['n'], 'u' => $p['u'], 'linked' => false];
+        $map[$i] = count($new) - 1;
+    }
+    $urg = [];
+    foreach ($st['urg'] as $k => $v) {
+        [$i, $t] = explode('|', $k);
+        if (isset($map[(int)$i])) $urg[$map[(int)$i] . '|' . $t] = true;
+    }
+    $st['pos'] = $new;
+    // Порожні словники мають лишатися об'єктами в JSON.
+    $st['urg'] = $urg ?: new stdClass();
+    $st['extra'] = $st['extra'] ?: new stdClass();
+    return $st;
 }
 
 switch ($action) {
@@ -266,18 +302,22 @@ switch ($action) {
 
     case 'calendar_get':
         $c = readJson('calendar.json');
-        out(['state' => $c['state'] ?? null, 'version' => (int)($c['version'] ?? 0)]);
+        $st = is_array($c['state'] ?? null) ? $c['state'] : ['pos' => []];
+        out(['state' => syncCalendar(calendarState($st)), 'version' => (int)($c['version'] ?? 0)]);
 
     case 'calendar_save':
         requirePost();
-        $state = calendarState($b['state'] ?? null);
+        $state = syncCalendar(calendarState($b['state'] ?? null));
         $version = (int)($b['version'] ?? -1);
         $res = locked(function () use ($state, $version) {
             $c = readJson('calendar.json');
             $cur = (int)($c['version'] ?? 0);
-            if ($cur !== $version) return ['conflict' => true, 'state' => $c['state'] ?? null, 'version' => $cur];
+            if ($cur !== $version) {
+                $st = is_array($c['state'] ?? null) ? $c['state'] : ['pos' => []];
+                return ['conflict' => true, 'state' => syncCalendar(calendarState($st)), 'version' => $cur];
+            }
             writeJson('calendar.json', ['state' => $state, 'version' => $cur + 1, 'updated' => date('c')]);
-            return ['ok' => true, 'version' => $cur + 1];
+            return ['ok' => true, 'version' => $cur + 1, 'state' => $state];
         });
         if (!empty($res['conflict'])) out(['error' => 'Графік змінив інший адмін', 'state' => $res['state'], 'version' => $res['version']], 409);
         out($res);
